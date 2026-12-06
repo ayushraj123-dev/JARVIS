@@ -13,6 +13,7 @@ from jarvis.ai.provider_base import AIProviderError, LLMProvider
 from jarvis.ai.system_prompts import build_router_prompt
 from jarvis.automation.app_registry import AppRegistry
 from jarvis.automation.folder_registry import FolderRegistry
+from jarvis.automation.website_registry import WebsiteRegistry
 from jarvis.core.schemas import ActionStep, CommandDecision, IntentType
 
 logger = logging.getLogger("jarvis.core.router")
@@ -23,7 +24,7 @@ _TIME_PATTERNS = re.compile(
 )
 _LAUNCH_VERB_PREFIX = re.compile(
     r"^(?:please\s+|jarvis[,\s]+|can you\s+|could you\s+|would you\s+)*"
-    r"(?:open|launch|start|run|bring up|show me|show)\s+(.+)$",
+    r"(?:open|launch|start|run|bring up|show me|show|take me to|go to)\s+(.+)$",
     re.IGNORECASE,
 )
 
@@ -48,9 +49,15 @@ def parse_decision_json(raw_text: str) -> Optional[CommandDecision]:
 class CommandRouter:
     """Interprets user text into structured CommandDecision objects."""
 
-    def __init__(self, app_registry: AppRegistry, folder_registry: FolderRegistry) -> None:
+    def __init__(
+        self,
+        app_registry: AppRegistry,
+        folder_registry: FolderRegistry,
+        website_registry: Optional[WebsiteRegistry] = None,
+    ) -> None:
         self.app_registry = app_registry
         self.folder_registry = folder_registry
+        self.website_registry = website_registry or WebsiteRegistry()
 
     def interpret_local(
         self,
@@ -115,6 +122,8 @@ class CommandRouter:
             if cleaned.lower().startswith(prefix):
                 cleaned = cleaned[len(prefix) :].strip()
 
+        if self.website_registry.resolve(cleaned) is not None:
+            return ActionStep(intent=IntentType.OPEN_WEBSITE, target=cleaned)
         if self.folder_registry.resolve(cleaned) is not None:
             return ActionStep(intent=IntentType.OPEN_FOLDER, target=cleaned)
         if self.app_registry.resolve(cleaned) is not None:
@@ -140,6 +149,7 @@ class CommandRouter:
         router_prompt = build_router_prompt(
             self.app_registry.list_keys(),
             self.folder_registry.list_aliases(),
+            self.website_registry.list_keys(),
         )
         messages = [
             {"role": "system", "content": router_prompt},

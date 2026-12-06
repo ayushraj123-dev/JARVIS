@@ -31,9 +31,20 @@ DEFAULT_AI_TEMPERATURE = 0.4
 DEFAULT_AI_MAX_TOKENS = 800
 DEFAULT_AI_TIMEOUT_SECONDS = 45.0
 
-WHISPER_MODELS = ["tiny", "base", "small", "medium", "large-v3"]
-DEFAULT_WHISPER_MODEL = "base"
-DEFAULT_WHISPER_LANGUAGE = "auto"  # Supports English, Hindi, and Hinglish
+WHISPER_MODELS = ["tiny", "base", "small.en", "small", "medium", "large-v3"]
+DEFAULT_WHISPER_MODEL = "small.en"
+DEFAULT_WHISPER_LANGUAGE = "en"  # 'en', 'hi', 'auto', 'hinglish'
+RECOGNITION_LANGUAGES = [
+    ("en", "English"),
+    ("hi", "Hindi"),
+    ("auto", "Automatic Detection"),
+    ("hinglish", "Multilingual / Hinglish"),
+]
+DEFAULT_STT_VOCABULARY = (
+    "JARVIS, Google Chrome, Chrome, Microsoft Edge, Visual Studio Code, "
+    "VS Code, V S Code, YouTube, You Tube, Downloads, Documents, "
+    "Calculator, Spotify, Discord, GitHub, Google, ChatGPT, Gemini"
+)
 
 DEFAULT_TTS_RATE = 175
 DEFAULT_TTS_VOLUME = 0.9

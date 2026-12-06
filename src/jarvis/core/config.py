@@ -17,6 +17,7 @@ from jarvis.core.constants import (
     DEFAULT_AI_TEMPERATURE,
     DEFAULT_AI_TIMEOUT_SECONDS,
     DEFAULT_MAX_HISTORY_MESSAGES,
+    DEFAULT_STT_VOCABULARY,
     DEFAULT_THINKING_LEVEL,
     DEFAULT_TTS_RATE,
     DEFAULT_TTS_VOLUME,
@@ -66,6 +67,10 @@ class VoiceConfig(BaseModel):
     input_device_name: str = "System Default"
     whisper_model: str = DEFAULT_WHISPER_MODEL
     whisper_language: str = DEFAULT_WHISPER_LANGUAGE
+    stt_vocabulary: str = DEFAULT_STT_VOCABULARY
+    beam_size: int = Field(default=5, ge=1, le=10)
+    temperature: float = Field(default=0.0, ge=0.0, le=1.0)
+    save_test_recordings: bool = False
     prefer_gpu: bool = False
     tts_voice_id: Optional[str] = None
     tts_voice_name: str = "System Default"
@@ -87,10 +92,11 @@ class UIConfig(BaseModel):
 
 
 class AutomationConfig(BaseModel):
-    """User-configured application and folder aliases."""
+    """User-configured application, folder, and website aliases."""
 
     custom_apps: dict[str, str] = Field(default_factory=dict)
     custom_folders: dict[str, str] = Field(default_factory=dict)
+    custom_websites: dict[str, str] = Field(default_factory=dict)
 
 
 class AppConfig(BaseModel):

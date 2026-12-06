@@ -20,6 +20,8 @@ from jarvis.automation.action_executor import ActionExecutor
 from jarvis.automation.action_validator import ActionValidator
 from jarvis.automation.app_registry import AppRegistry
 from jarvis.automation.folder_registry import FolderRegistry
+from jarvis.automation.voice_command_normalizer import VoiceCommandNormalizer
+from jarvis.automation.website_registry import WebsiteRegistry
 from jarvis.core.command_router import CommandRouter
 from jarvis.core.config import AppConfig, ConfigManager
 from jarvis.core.constants import (
@@ -36,11 +38,19 @@ from jarvis.core.state_manager import StateManager
 from jarvis.ui.main_window import MainWindow
 from jarvis.ui.onboarding_dialog import OnboardingDialog
 from jarvis.ui.styles.theme import STYLESHEET
+from jarvis.utils.paths import get_data_dir
 from jarvis.utils.security import delete_api_key, get_api_key, has_api_key, mask_secret, store_api_key
-from jarvis.voice.audio_capture import list_input_devices, test_microphone
+from jarvis.voice.audio_capture import (
+    AudioDiagnostics,
+    get_device_info,
+    list_input_devices,
+    preprocess_audio,
+    test_microphone,
+)
 from jarvis.voice.audio_manager import AudioManager
-from jarvis.voice.speech_recognition import is_model_cached
+from jarvis.voice.speech_recognition import SpeechRecognizer, TranscriptionResult, is_model_cached
 from jarvis.voice.speech_synthesis import list_sapi_voices
+from jarvis.voice.transcript_validator import validate_transcript
 
 logger = logging.getLogger("jarvis.app")
 
@@ -91,6 +101,85 @@ class _MicTestWorker(QThread):
     def run(self) -> None:
         ok, msg = test_microphone(self._device_index)
         self.completed.emit(ok, msg)
+
+
+class _MicCalibrationWorker(QThread):
+    """Records 2.5s of audio, runs Whisper STT, and reports full audio/STT diagnostics."""
+
+    completed = Signal(bool, str)
+
+    def __init__(
+        self,
+        recognizer: SpeechRecognizer,
+        device_index: Optional[int],
+        model_size: str,
+        language: str,
+        vocabulary: str,
+        prefer_gpu: bool,
+        save_wav: bool,
+    ) -> None:
+        super().__init__()
+        self._recognizer = recognizer
+        self._device_index = device_index
+        self._model_size = model_size
+        self._language = language
+        self._vocabulary = vocabulary
+        self._prefer_gpu = prefer_gpu
+        self._save_wav = save_wav
+
+    def run(self) -> None:
+        try:
+            import sounddevice as sd
+            import soundfile as sf
+
+            dev_name, hw_sr, channels = get_device_info(self._device_index)
+            frames = int(hw_sr * 2.5)
+            rec = sd.rec(
+                frames,
+                samplerate=hw_sr,
+                channels=channels,
+                dtype="float32",
+                device=self._device_index,
+            )
+            sd.wait()
+
+            audio, diag = preprocess_audio(rec, orig_sr=hw_sr, device_name=dev_name)
+            if audio.size < 1600 or diag.is_too_quiet:
+                self.completed.emit(
+                    False,
+                    f"{dev_name} @ {hw_sr} Hz | Input too quiet (rms={diag.rms_level:.4f}, peak={diag.peak_level:.3f}).",
+                )
+                return
+
+            if self._save_wav:
+                wav_path = get_data_dir() / "calibration_test.wav"
+                sf.write(str(wav_path), audio, 16000)
+
+            res = self._recognizer.transcribe_detailed(
+                audio,
+                model_size=self._model_size,
+                language=self._language,
+                prefer_gpu=self._prefer_gpu,
+                vocabulary=self._vocabulary,
+                recording_id=diag.recording_id,
+            )
+            validation = validate_transcript(res.text, res.segments, diag)
+            clip_warn = " [CLIPPING DETECTED]" if diag.is_clipped else ""
+            seg_lines = "; ".join(
+                f"#{s.segment_id}({s.start:.1f}-{s.end:.1f}s lp={s.avg_logprob:.2f}): {s.text!r}"
+                for s in res.segments
+            )
+            summary = (
+                f"Device: {dev_name} ({hw_sr} Hz, {channels}ch, {diag.duration_seconds:.2f}s) | "
+                f"RMS={diag.rms_level:.4f}, Peak={diag.peak_level:.3f}{clip_warn}\n"
+                f"Transcript: \"{res.text or '<empty>'}\" | Lang={res.detected_language} "
+                f"(p={res.language_probability:.2f}) | {res.duration_seconds:.2f}s on {res.inference_device.upper()}\n"
+                f"Validator: {'ACCEPTED' if validation.is_valid else 'REJECTED'} ({validation.reason})\n"
+                f"Segments: {seg_lines or 'none'}"
+            )
+            self.completed.emit(validation.is_valid, summary)
+        except Exception as exc:
+            self.completed.emit(False, f"Calibration failed: {exc}")
 
 
 class _LocalCommandWorker(QThread):
@@ -189,7 +278,12 @@ class _AIRequestWorker(QThread):
                 terminal_status = RequestStatus.SUCCESS
                 return
 
-            if decision.intent in (IntentType.OPEN_APP, IntentType.OPEN_FOLDER, IntentType.GET_TIME):
+            if decision.intent in (
+                IntentType.OPEN_APP,
+                IntentType.OPEN_FOLDER,
+                IntentType.OPEN_WEBSITE,
+                IntentType.GET_TIME,
+            ):
                 step = ActionStep(intent=decision.intent, target=decision.target)
                 result = self._executor.execute_step(step)
                 self._emit_action_results([result])
@@ -299,9 +393,15 @@ class JarvisController(QObject):
 
         self.app_registry = AppRegistry(custom_apps=self.config.automation.custom_apps)
         self.folder_registry = FolderRegistry(custom_folders=self.config.automation.custom_folders)
-        self.validator = ActionValidator(self.app_registry, self.folder_registry)
+        self.website_registry = WebsiteRegistry(custom_websites=self.config.automation.custom_websites)
+        self.validator = ActionValidator(self.app_registry, self.folder_registry, self.website_registry)
         self.executor = ActionExecutor(self.validator)
-        self.router = CommandRouter(self.app_registry, self.folder_registry)
+        self.router = CommandRouter(self.app_registry, self.folder_registry, self.website_registry)
+        self.voice_normalizer = VoiceCommandNormalizer(
+            self.app_registry,
+            self.folder_registry,
+            self.website_registry,
+        )
 
         self.audio_manager = AudioManager(self.config.voice, self)
         self._ai_worker: Optional[_AIRequestWorker] = None
@@ -309,10 +409,12 @@ class JarvisController(QObject):
         self._local_workers: list[_LocalCommandWorker] = []
         self._api_test_worker: Optional[_ApiTestWorker] = None
         self._mic_test_worker: Optional[_MicTestWorker] = None
+        self._mic_cal_worker: Optional[_MicCalibrationWorker] = None
 
         self.is_processing: bool = False
         self.active_request_id: Optional[str] = None
         self._retired_request_ids: set[str] = set()
+        self._processed_recording_ids: set[str] = set()
         self._last_failed_ai_input: str = ""
 
         self._timeout_timer = QTimer(self)
@@ -345,7 +447,7 @@ class JarvisController(QObject):
         self.audio_manager.recording_stopped.connect(self._on_recording_stopped)
         self.audio_manager.audio_level.connect(self.window.dashboard.core_widget.set_audio_level)
         self.audio_manager.audio_level.connect(self.window.control_bar.set_audio_level)
-        self.audio_manager.transcription_ready.connect(self._on_transcription_ready)
+        self.audio_manager.transcription_detailed.connect(self._on_transcription_detailed)
         self.audio_manager.transcription_error.connect(self._on_voice_error)
         self.audio_manager.model_progress.connect(self.window.telemetry_panel.add_activity)
         self.audio_manager.tts_started.connect(
@@ -366,6 +468,7 @@ class JarvisController(QObject):
         self.window.settings_panel.provider_changed.connect(self._on_settings_provider_changed)
         self.window.settings_panel.test_api_requested.connect(self._test_api_connection)
         self.window.settings_panel.test_mic_requested.connect(self._test_microphone)
+        self.window.settings_panel.calibrate_mic_requested.connect(self._calibrate_microphone)
 
     def _refresh_ui_from_config(self) -> None:
         mics = list_input_devices()
@@ -405,12 +508,67 @@ class JarvisController(QObject):
         self.window.control_bar.set_listening(False)
         self.state_manager.set_state(AssistantState.PROCESSING, "Transcribing speech...")
 
-    def _on_transcription_ready(self, text: str) -> None:
-        cleaned = text.strip()
-        if not cleaned:
-            self.state_manager.set_state(AssistantState.IDLE, "No speech recognized")
+    def _on_transcription_detailed(self, result: TranscriptionResult, diag: AudioDiagnostics) -> None:
+        if diag.recording_id and diag.recording_id in self._processed_recording_ids:
+            logger.warning("Duplicate transcription ignored for recording_id=%s", diag.recording_id)
             return
-        self.handle_user_input(cleaned)
+        if diag.recording_id:
+            self._processed_recording_ids.add(diag.recording_id)
+
+        raw_text = result.text.strip()
+        self.window.telemetry_panel.add_activity(
+            f"STT ({result.model_name}/{result.inference_device}): "
+            f"lang={result.detected_language}({result.language_probability:.2f}) "
+            f"{result.duration_seconds:.2f}s | rms={diag.rms_level:.3f}"
+        )
+
+        validation = validate_transcript(raw_text, result.segments, diag)
+        if not validation.is_valid:
+            msg = f"Transcription rejected ({validation.reason}). Please repeat your command."
+            self.window.dashboard.add_feed_entry("HEARD", f'"{raw_text}"' if raw_text else "<empty>", "#FFB300")
+            self.window.dashboard.add_feed_entry("SYSTEM", msg, "#FF5252")
+            self.window.chat_panel.append_error(msg)
+            self.window.telemetry_panel.add_activity(f"STT rejected: {validation.reason}")
+            self.state_manager.set_state(AssistantState.IDLE, "Repeat command")
+            return
+
+        # Always preserve and display original Whisper transcript
+        self.window.dashboard.add_feed_entry("HEARD", f'"{raw_text}"', "#90CAF9")
+
+        norm = self.voice_normalizer.normalize(raw_text)
+        if norm is not None:
+            if norm.status == "UNCERTAIN":
+                msg = norm.clarification_question or "Sorry, could you repeat the command?"
+                self.window.chat_panel.append_user_message(raw_text)
+                self.window.chat_panel.append_assistant_message(msg)
+                self.window.dashboard.add_feed_entry("J.A.R.V.I.S.", msg, "#FFB300")
+                self.state_manager.set_state(AssistantState.IDLE, "Clarification needed")
+                self.audio_manager.speak(msg)
+                return
+
+            if norm.status == "CLARIFY":
+                msg = norm.clarification_question or "Did you mean a different command?"
+                self.window.chat_panel.append_user_message(raw_text)
+                self.window.chat_panel.append_assistant_message(msg)
+                self.window.dashboard.add_feed_entry("J.A.R.V.I.S.", msg, "#FFB300")
+                self.state_manager.set_state(AssistantState.IDLE, "Clarification needed")
+                self.audio_manager.speak(msg)
+                return
+
+            if norm.status == "RESOLVED" and norm.intent is not None and norm.target_key:
+                self.window.dashboard.add_feed_entry(
+                    "INTERPRETED",
+                    f'"{norm.interpreted_command}" ({norm.intent.value} -> {norm.target_key})',
+                    "#00E5FF",
+                )
+                self.window.chat_panel.append_user_message(f'{raw_text}  [Interpreted: {norm.interpreted_command}]')
+                self._dispatch_local_actions(
+                    norm.interpreted_command,
+                    [ActionStep(intent=norm.intent, target=norm.target_key)],
+                )
+                return
+
+        self.handle_user_input(raw_text)
 
     def _on_voice_error(self, message: str) -> None:
         self.window.control_bar.set_listening(False)
@@ -450,7 +608,6 @@ class JarvisController(QObject):
 
         self.window.chat_panel.append_user_message(cleaned)
         self.window.dashboard.add_feed_entry("YOU", cleaned, "#7C4DFF")
-        self.window.telemetry_panel.set_last_command(cleaned)
 
         lower = cleaned.lower().strip(".!?")
         # 1. Local conversational controls
@@ -474,7 +631,12 @@ class JarvisController(QObject):
         local_decision = self.router.interpret_local(cleaned, allow_unknown_fallback=(provider is None))
 
         if local_decision is not None:
-            if local_decision.intent in (IntentType.OPEN_APP, IntentType.OPEN_FOLDER, IntentType.GET_TIME):
+            if local_decision.intent in (
+                IntentType.OPEN_APP,
+                IntentType.OPEN_FOLDER,
+                IntentType.OPEN_WEBSITE,
+                IntentType.GET_TIME,
+            ):
                 steps = [ActionStep(intent=local_decision.intent, target=local_decision.target)]
                 self._dispatch_local_actions(cleaned, steps)
                 return
@@ -517,6 +679,9 @@ class JarvisController(QObject):
             summary_lines.append(res.message)
 
         final_msg = " ".join(summary_lines).strip()
+        succeeded_targets = [r.target for r in results if r.success and r.target]
+        if succeeded_targets:
+            self.window.telemetry_panel.set_last_command(", ".join(succeeded_targets))
         if final_msg:
             self._conversation_record_local(user_text, final_msg)
             self.window.chat_panel.append_assistant_message(final_msg)
@@ -850,6 +1015,26 @@ class JarvisController(QObject):
         self._mic_test_worker = _MicTestWorker(device_index)
         self._mic_test_worker.completed.connect(self.window.settings_panel.set_mic_test_result)
         self._mic_test_worker.start()
+
+    def _calibrate_microphone(
+        self,
+        device_index: Optional[int],
+        model_size: str,
+        language: str,
+        vocabulary: str,
+        save_wav: bool,
+    ) -> None:
+        self._mic_cal_worker = _MicCalibrationWorker(
+            recognizer=self.audio_manager._recognizer,
+            device_index=device_index,
+            model_size=model_size,
+            language=language,
+            vocabulary=vocabulary,
+            prefer_gpu=self.config.voice.prefer_gpu,
+            save_wav=save_wav,
+        )
+        self._mic_cal_worker.completed.connect(self.window.settings_panel.set_mic_test_result)
+        self._mic_cal_worker.start()
 
     def shutdown(self) -> None:
         self._timeout_timer.stop()

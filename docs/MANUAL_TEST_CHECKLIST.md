@@ -17,10 +17,11 @@
    - Type `"Open Notepad and Downloads"` -> confirms sequential multi-action execution.
    - Type `"Open NonExistentApp"` -> confirms graceful refusal without crash.
 
-4. **Voice Input (STT) & Output (TTS)**
-   - Click **Listen (Ctrl+Space)**, speak a phrase, click **Stop & Send**.
-   - Verify `LISTENING` waveform reacts to voice, `PROCESSING` animates during Whisper transcription, and transcribed text appears in chat.
-   - Verify `SPEAKING` state animates during SAPI TTS playback and **Stop Voice** interrupts immediately.
+4. **Voice Input (STT), Calibration & Output (TTS)**
+   - In **Settings**, click **Record & Transcribe (2.5s)** to verify your active microphone's hardware sample rate, RMS/peak levels, clipping status, raw transcript, and detected language.
+   - Click **Listen (Ctrl+Space)**, speak phrases from `docs/VOICE_BENCHMARK.md` (e.g., `"Open VS Code"`, `"Open YouTube"`, `"Open Chrome"`), and click **Stop & Send**.
+   - Verify `HEARD` shows the raw Whisper transcript, `INTERPRETED` shows the normalized local command when matched, `Last Command` updates only on successful execution, and `SPEAKING` animates during SAPI TTS playback.
+   - Optional diagnostic: run `.venv\Scripts\python.exe scripts\test_audio_diagnostic.py --playback` to inspect per-segment Whisper metrics and `validate_transcript` output on a real recording.
 
 5. **AI Provider (Gemini 4 Hydrogen) & Security**
    - In **Settings**, confirm `google_gemini` and `gemini-4-hydrogen` are selected by default, with Thinking Level options (`LOW`, `MEDIUM`, `HIGH`, `XHIGH`).

@@ -12,5 +12,6 @@
 - No `shell=True` or arbitrary command execution.
 
 ## Test Verification
-- `pytest -p no:cacheprovider -v`: **39 passed** (unit + mocked provider + request lifecycle + dual-worker isolation + UI smoke tests).
-- Request lifecycle: unique `request_id` tracking, bounded `HttpRetryOptions` (`attempts=2` with exponential backoff + jitter), finite 45s watchdog timeout, `Cancel Request`, and independent `_LocalCommandWorker` so local commands (`Open Downloads`, `Open Chrome`) never wait on or get blocked by pending Gemini requests.
+- `pytest -p no:cacheprovider -v`: **59 passed** (unit + mocked provider + request lifecycle + dual-worker isolation + allowlisted `OPEN_WEBSITE` + `scipy` resampling/clipping + `VoiceCommandNormalizer` + `TranscriptValidator` repetition/hallucination + buffer isolation + `Last Command` telemetry + UI smoke tests).
+- Audio & Repetition Safety: per-session `recording_id` buffer isolation, `MIN_SPEECH_RMS=0.008` quiet-input guard, single-pass Whisper segment aggregation with overlap deduplication, `validate_transcript()` rejection of repeated phrases/n-grams/silence hallucinations, and `MAX_LOCAL_ACTIONS_PER_REQUEST=3` deduplication.
+- Benchmark & Diagnostic Tools: [VOICE_BENCHMARK.md](VOICE_BENCHMARK.md) and `scripts/test_audio_diagnostic.py`.

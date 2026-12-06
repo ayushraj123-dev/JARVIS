@@ -24,7 +24,7 @@ COMMAND_DECISION_JSON_SCHEMA: dict[str, Any] = {
     "properties": {
         "intent": {
             "type": "string",
-            "enum": ["CHAT", "OPEN_APP", "OPEN_FOLDER", "MULTI_ACTION", "GET_TIME", "CLARIFY"],
+            "enum": ["CHAT", "OPEN_APP", "OPEN_FOLDER", "OPEN_WEBSITE", "MULTI_ACTION", "GET_TIME", "CLARIFY"],
         },
         "target": {"type": ["string", "null"]},
         "actions": {
@@ -34,7 +34,7 @@ COMMAND_DECISION_JSON_SCHEMA: dict[str, Any] = {
                 "properties": {
                     "intent": {
                         "type": "string",
-                        "enum": ["OPEN_APP", "OPEN_FOLDER", "GET_TIME"],
+                        "enum": ["OPEN_APP", "OPEN_FOLDER", "OPEN_WEBSITE", "GET_TIME"],
                     },
                     "target": {"type": ["string", "null"]},
                 },

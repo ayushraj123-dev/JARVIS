@@ -19,7 +19,7 @@ if ($LASTEXITCODE -ne 0) {
     Write-Error "PyInstaller build failed."
 }
 New-Item -ItemType Directory -Force -Path "dist\JARVIS" | Out-Null
-robocopy "$tempDist\JARVIS" "dist\JARVIS" /MIR /R:2 /W:1 | Out-Null
+robocopy "$tempDist\JARVIS" "dist\JARVIS" /MIR /R:1 /W:1 | Out-Null
 if ($LASTEXITCODE -ge 8) {
     Write-Error "Failed to mirror built executable into dist\JARVIS (robocopy exit $LASTEXITCODE)."
 }

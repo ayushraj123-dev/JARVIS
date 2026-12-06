@@ -14,6 +14,7 @@ class IntentType(str, Enum):
     CHAT = "CHAT"
     OPEN_APP = "OPEN_APP"
     OPEN_FOLDER = "OPEN_FOLDER"
+    OPEN_WEBSITE = "OPEN_WEBSITE"
     MULTI_ACTION = "MULTI_ACTION"
     GET_TIME = "GET_TIME"
     CLARIFY = "CLARIFY"

@@ -6,8 +6,10 @@ import logging
 import os
 import shutil
 import subprocess
+import webbrowser
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlparse
 
 logger = logging.getLogger("jarvis.automation.windows")
 
@@ -92,3 +94,11 @@ def launch_application(target: str, args: Optional[list[str]] = None) -> None:
 
     cmd = [resolved, *(args or [])]
     subprocess.Popen(cmd, shell=False)  # noqa: S603
+
+
+def launch_website(url: str) -> None:
+    """Open an allowlisted HTTPS website in the user's default browser."""
+    parsed = urlparse(url.strip())
+    if parsed.scheme != "https" or not parsed.netloc:
+        raise ValueError(f"Only valid HTTPS URLs are permitted: {url}")
+    webbrowser.open(url.strip(), new=2)

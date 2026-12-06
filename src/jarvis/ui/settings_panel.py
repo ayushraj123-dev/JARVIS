@@ -26,6 +26,7 @@ from jarvis.core.constants import (
     DEFAULT_OPENAI_MODEL,
     PROVIDER_GEMINI,
     PROVIDER_LABELS,
+    RECOGNITION_LANGUAGES,
     THINKING_LEVELS,
     WHISPER_MODELS,
 )
@@ -40,6 +41,7 @@ class SettingsPanel(QWidget):
     provider_changed = Signal(str)  # provider_name
     test_api_requested = Signal(str, str, str, str, str)  # provider, base_url, model, thinking_level, temp_key
     test_mic_requested = Signal(object)  # device_index or None
+    calibrate_mic_requested = Signal(object, str, str, str, bool)  # device_idx, model, lang, vocab, save_wav
     open_shortcuts_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -131,15 +133,25 @@ class SettingsPanel(QWidget):
         self._mic_combo = QComboBox()
         self._test_mic_btn = QPushButton("Test Microphone")
         self._test_mic_btn.clicked.connect(self._on_test_mic)
+        self._calibrate_mic_btn = QPushButton("Record & Transcribe (2.5s)")
+        self._calibrate_mic_btn.setObjectName("PrimaryButton")
+        self._calibrate_mic_btn.clicked.connect(self._on_calibrate_mic)
         mic_row.addWidget(self._mic_combo, 1)
         mic_row.addWidget(self._test_mic_btn)
+        mic_row.addWidget(self._calibrate_mic_btn)
         self._mic_test_result = QLabel("")
+        self._mic_test_result.setWordWrap(True)
         self._mic_test_result.setObjectName("MutedLabel")
 
         self._whisper_model_combo = QComboBox()
         self._whisper_model_combo.addItems(WHISPER_MODELS)
         self._whisper_lang_combo = QComboBox()
-        self._whisper_lang_combo.addItems(["auto", "en", "hi"])
+        for code, label in RECOGNITION_LANGUAGES:
+            self._whisper_lang_combo.addItem(label, code)
+        self._whisper_lang_combo.currentIndexChanged.connect(self._on_language_changed)
+        self._stt_vocab_input = QLineEdit()
+        self._stt_vocab_input.setPlaceholderText("Comma-separated command vocabulary hints")
+        self._save_test_wav_chk = QCheckBox("Save calibration test recording to app data (opt-in)")
         self._prefer_gpu_chk = QCheckBox("Prefer NVIDIA CUDA GPU if available (CPU fallback always active)")
 
         self._tts_voice_combo = QComboBox()
@@ -153,6 +165,8 @@ class SettingsPanel(QWidget):
         voice_form.addRow("", self._mic_test_result)
         voice_form.addRow("Speech Model (Whisper):", self._whisper_model_combo)
         voice_form.addRow("Recognition Language:", self._whisper_lang_combo)
+        voice_form.addRow("Command Vocabulary:", self._stt_vocab_input)
+        voice_form.addRow("", self._save_test_wav_chk)
         voice_form.addRow("", self._prefer_gpu_chk)
         voice_form.addRow("Output Voice (SAPI):", self._tts_voice_combo)
         voice_form.addRow("Voice Speed:", self._tts_rate_slider)
@@ -232,7 +246,13 @@ class SettingsPanel(QWidget):
             self._mic_combo.setCurrentIndex(mic_pos)
 
         self._whisper_model_combo.setCurrentText(config.voice.whisper_model)
-        self._whisper_lang_combo.setCurrentText(config.voice.whisper_language)
+        lang_idx = self._whisper_lang_combo.findData(config.voice.whisper_language)
+        if lang_idx >= 0:
+            self._whisper_lang_combo.blockSignals(True)
+            self._whisper_lang_combo.setCurrentIndex(lang_idx)
+            self._whisper_lang_combo.blockSignals(False)
+        self._stt_vocab_input.setText(config.voice.stt_vocabulary)
+        self._save_test_wav_chk.setChecked(config.voice.save_test_recordings)
         self._prefer_gpu_chk.setChecked(config.voice.prefer_gpu)
 
         self._tts_voice_combo.clear()
@@ -324,10 +344,29 @@ class SettingsPanel(QWidget):
             self._api_key_input.text().strip(),
         )
 
+    def _on_language_changed(self, _index: int) -> None:
+        lang = str(self._whisper_lang_combo.currentData() or "en")
+        cur_model = self._whisper_model_combo.currentText()
+        if lang == "en" and cur_model == "small":
+            self._whisper_model_combo.setCurrentText("small.en")
+        elif lang in ("hi", "auto", "hinglish") and cur_model == "small.en":
+            self._whisper_model_combo.setCurrentText("small")
+
     def _on_test_mic(self) -> None:
         self._mic_test_result.setStyleSheet("color: #00E5FF;")
         self._mic_test_result.setText("Testing microphone...")
         self.test_mic_requested.emit(self._mic_combo.currentData())
+
+    def _on_calibrate_mic(self) -> None:
+        self._mic_test_result.setStyleSheet("color: #00E5FF;")
+        self._mic_test_result.setText("Speak a test phrase now (recording 2.5s)...")
+        self.calibrate_mic_requested.emit(
+            self._mic_combo.currentData(),
+            self._whisper_model_combo.currentText(),
+            str(self._whisper_lang_combo.currentData() or "en"),
+            self._stt_vocab_input.text().strip(),
+            self._save_test_wav_chk.isChecked(),
+        )
 
     def _on_save(self) -> None:
         cfg = self._current_config.model_copy(deep=True)
@@ -342,7 +381,9 @@ class SettingsPanel(QWidget):
         cfg.voice.input_device_index = self._mic_combo.currentData()
         cfg.voice.input_device_name = self._mic_combo.currentText() or "System Default"
         cfg.voice.whisper_model = self._whisper_model_combo.currentText()
-        cfg.voice.whisper_language = self._whisper_lang_combo.currentText()
+        cfg.voice.whisper_language = str(self._whisper_lang_combo.currentData() or "en")
+        cfg.voice.stt_vocabulary = self._stt_vocab_input.text().strip() or cfg.voice.stt_vocabulary
+        cfg.voice.save_test_recordings = self._save_test_wav_chk.isChecked()
         cfg.voice.prefer_gpu = self._prefer_gpu_chk.isChecked()
         cfg.voice.tts_voice_id = self._tts_voice_combo.currentData()
         cfg.voice.tts_voice_name = self._tts_voice_combo.currentText() or "System Default"

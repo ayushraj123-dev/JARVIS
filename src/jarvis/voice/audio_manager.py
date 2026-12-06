@@ -9,15 +9,15 @@ import numpy as np
 from PySide6.QtCore import QObject, QThread, Signal
 
 from jarvis.core.config import VoiceConfig
-from jarvis.voice.audio_capture import AudioCapture, test_microphone
-from jarvis.voice.speech_recognition import SpeechRecognizer
+from jarvis.voice.audio_capture import AudioCapture, AudioDiagnostics, test_microphone
+from jarvis.voice.speech_recognition import SpeechRecognizer, TranscriptionResult
 from jarvis.voice.speech_synthesis import SpeechSynthesizer
 
 logger = logging.getLogger("jarvis.voice.manager")
 
 
 class _TranscriptionWorker(QThread):
-    finished_text = Signal(str)
+    finished_result = Signal(object, object)  # (TranscriptionResult, AudioDiagnostics)
     failed = Signal(str)
     progress = Signal(str)
 
@@ -25,27 +25,29 @@ class _TranscriptionWorker(QThread):
         self,
         recognizer: SpeechRecognizer,
         audio: np.ndarray,
-        model_size: str,
-        language: str,
-        prefer_gpu: bool,
+        diagnostics: AudioDiagnostics,
+        config: VoiceConfig,
     ) -> None:
         super().__init__()
         self._recognizer = recognizer
         self._audio = audio
-        self._model_size = model_size
-        self._language = language
-        self._prefer_gpu = prefer_gpu
+        self._diagnostics = diagnostics
+        self._config = config
 
     def run(self) -> None:
         try:
-            text = self._recognizer.transcribe(
+            res = self._recognizer.transcribe_detailed(
                 self._audio,
-                model_size=self._model_size,
-                language=self._language,
-                prefer_gpu=self._prefer_gpu,
+                model_size=self._config.whisper_model,
+                language=self._config.whisper_language,
+                prefer_gpu=self._config.prefer_gpu,
+                vocabulary=self._config.stt_vocabulary,
+                beam_size=self._config.beam_size,
+                temperature=self._config.temperature,
+                recording_id=self._diagnostics.recording_id,
                 progress_cb=self.progress.emit,
             )
-            self.finished_text.emit(text)
+            self.finished_result.emit(res, self._diagnostics)
         except Exception as exc:
             logger.exception("Transcription failed")
             self.failed.emit(f"Speech recognition failed: {exc}")
@@ -58,6 +60,7 @@ class AudioManager(QObject):
     recording_stopped = Signal()
     audio_level = Signal(float)
     transcription_ready = Signal(str)
+    transcription_detailed = Signal(object, object)  # (TranscriptionResult, AudioDiagnostics)
     transcription_error = Signal(str)
     model_progress = Signal(str)
     tts_started = Signal()
@@ -82,6 +85,10 @@ class AudioManager(QObject):
     def is_recording(self) -> bool:
         return self._capture.is_recording
 
+    @property
+    def is_transcribing(self) -> bool:
+        return self._stt_worker is not None and self._stt_worker.isRunning()
+
     def toggle_listening(self) -> None:
         if self._capture.is_recording:
             self.stop_and_transcribe()
@@ -89,7 +96,7 @@ class AudioManager(QObject):
             self.start_listening()
 
     def start_listening(self) -> None:
-        if self._capture.is_recording:
+        if self._capture.is_recording or self.is_transcribing:
             return
         self._tts.stop()
         try:
@@ -105,25 +112,42 @@ class AudioManager(QObject):
     def stop_and_transcribe(self) -> None:
         if not self._capture.is_recording:
             return
-        audio = self._capture.stop()
+        audio, diag = self._capture.stop_with_diagnostics()
         self.audio_level.emit(0.0)
         self.recording_stopped.emit()
 
+        if diag.is_clipped:
+            self.model_progress.emit("Warning: Microphone clipping detected; lower input gain.")
+
+        if diag.is_too_quiet:
+            self.transcription_error.emit(
+                f"Microphone input is too quiet (RMS={diag.rms_level:.4f}). "
+                "Speak closer to the microphone or increase input gain."
+            )
+            return
+
         if audio.size < 1600:
-            self.transcription_error.emit("No speech detected (recording too short).")
+            self.transcription_error.emit("Recording too short. Please hold Listen a bit longer.")
+            return
+
+        if self.is_transcribing:
+            logger.warning("Duplicate transcription suppressed while worker is active.")
             return
 
         self._stt_worker = _TranscriptionWorker(
             self._recognizer,
             audio,
-            model_size=self._config.whisper_model,
-            language=self._config.whisper_language,
-            prefer_gpu=self._config.prefer_gpu,
+            diag,
+            self._config,
         )
         self._stt_worker.progress.connect(self.model_progress.emit)
-        self._stt_worker.finished_text.connect(self.transcription_ready.emit)
+        self._stt_worker.finished_result.connect(self._on_stt_result)
         self._stt_worker.failed.connect(self.transcription_error.emit)
         self._stt_worker.start()
+
+    def _on_stt_result(self, result: TranscriptionResult, diag: AudioDiagnostics) -> None:
+        self.transcription_detailed.emit(result, diag)
+        self.transcription_ready.emit(result.text)
 
     def speak(self, text: str, force: bool = False) -> None:
         if not force and not self._config.auto_speak_responses:

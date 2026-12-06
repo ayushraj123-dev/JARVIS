@@ -11,26 +11,32 @@ JARVIS_PERSONALITY_PROMPT = (
 )
 
 
-def build_router_prompt(app_aliases: list[str], folder_aliases: list[str]) -> str:
+def build_router_prompt(
+    app_aliases: list[str],
+    folder_aliases: list[str],
+    website_aliases: list[str] | None = None,
+) -> str:
     """Build a strict JSON-only intent classification prompt with known local targets."""
     apps_str = ", ".join(sorted(app_aliases)) if app_aliases else "none"
     folders_str = ", ".join(sorted(folder_aliases)) if folder_aliases else "none"
+    websites_str = ", ".join(sorted(website_aliases)) if website_aliases else "none"
     return (
         "You are the command-routing module for J.A.R.V.I.S., a Windows desktop assistant.\n"
         "Classify the user's request into ONE JSON object matching this exact schema:\n"
         "{\n"
-        '  "intent": "CHAT" | "OPEN_APP" | "OPEN_FOLDER" | "MULTI_ACTION" | "GET_TIME" | "CLARIFY",\n'
+        '  "intent": "CHAT" | "OPEN_APP" | "OPEN_FOLDER" | "OPEN_WEBSITE" | "MULTI_ACTION" | "GET_TIME" | "CLARIFY",\n'
         '  "target": string or null,\n'
-        '  "actions": [{"intent": "OPEN_APP" | "OPEN_FOLDER" | "GET_TIME", "target": string or null}],\n'
+        '  "actions": [{"intent": "OPEN_APP" | "OPEN_FOLDER" | "OPEN_WEBSITE" | "GET_TIME", "target": string or null}],\n'
         '  "display_response": string,\n'
         '  "requires_confirmation": false,\n'
         '  "clarification_question": string or null\n'
         "}\n\n"
         f"Approved application targets: [{apps_str}]\n"
-        f"Approved folder targets: [{folders_str}]\n\n"
+        f"Approved folder targets: [{folders_str}]\n"
+        f"Approved website targets: [{websites_str}]\n\n"
         "Rules:\n"
         "1. Return ONLY valid JSON (no markdown fences, no commentary).\n"
-        "2. Never invent file paths, shell commands, or executable names.\n"
+        "2. Never invent file paths, URLs, shell commands, or executable names.\n"
         "3. If the user asks to open an app or folder, map it to the closest approved target name, "
         "or keep the user's requested name if unknown so the local validator can report it safely.\n"
         "4. If the request is ambiguous (e.g. 'open my project' when multiple or no matching alias exists), "

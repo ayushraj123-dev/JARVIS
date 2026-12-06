@@ -5,7 +5,11 @@ from __future__ import annotations
 from datetime import datetime
 
 from jarvis.automation.action_validator import ActionValidator, ValidatedAction
-from jarvis.automation.windows_integration import launch_application, launch_folder
+from jarvis.automation.windows_integration import (
+    launch_application,
+    launch_folder,
+    launch_website,
+)
 from jarvis.core.logger import get_audit_logger
 from jarvis.core.schemas import ActionResult, ActionStep, IntentType
 
@@ -60,6 +64,17 @@ class ActionExecutor:
                     message=msg,
                 )
 
+            if action.intent == IntentType.OPEN_WEBSITE and action.resolved_target:
+                launch_website(action.resolved_target)
+                msg = f"Opening {action.canonical_name}."
+                self._audit.info("EXECUTED | intent=OPEN_WEBSITE | target=%s | result=OK", action.canonical_name)
+                return ActionResult(
+                    success=True,
+                    intent=action.intent,
+                    target=action.canonical_name,
+                    message=msg,
+                )
+
             return ActionResult(
                 success=False,
                 intent=action.intent,
@@ -82,5 +97,18 @@ class ActionExecutor:
                 error_code="EXECUTION_ERROR",
             )
 
+    MAX_LOCAL_ACTIONS_PER_REQUEST = 3
+
     def execute_many(self, steps: list[ActionStep]) -> list[ActionResult]:
-        return [self.execute_step(step) for step in steps]
+        """Deduplicate identical steps and cap local actions per request."""
+        seen: set[tuple[IntentType, str]] = set()
+        unique_steps: list[ActionStep] = []
+        for step in steps:
+            key = (step.intent, (step.target or "").strip().lower())
+            if key in seen:
+                continue
+            seen.add(key)
+            unique_steps.append(step)
+            if len(unique_steps) >= self.MAX_LOCAL_ACTIONS_PER_REQUEST:
+                break
+        return [self.execute_step(step) for step in unique_steps]
