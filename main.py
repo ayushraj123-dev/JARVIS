@@ -1,0 +1,16 @@
+"""Entry point for J.A.R.V.I.S. Desktop Assistant."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+# Ensure src/ is importable when running `python main.py` directly from project root
+_SRC_DIR = Path(__file__).resolve().parent / "src"
+if str(_SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(_SRC_DIR))
+
+from jarvis.app import main  # noqa: E402
+
+if __name__ == "__main__":
+    raise SystemExit(main())
