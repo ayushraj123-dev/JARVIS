@@ -19,6 +19,17 @@ class IntentType(str, Enum):
     CLARIFY = "CLARIFY"
 
 
+class RequestStatus(str, Enum):
+    """Explicit lifecycle states for a single assistant request."""
+
+    PENDING = "PENDING"
+    PROCESSING = "PROCESSING"
+    SUCCESS = "SUCCESS"
+    ERROR = "ERROR"
+    CANCELLED = "CANCELLED"
+    TIMEOUT = "TIMEOUT"
+
+
 class ActionStep(BaseModel):
     """A single atomic action within a MULTI_ACTION request."""
 
@@ -32,6 +43,7 @@ class CommandDecision(BaseModel):
     intent: IntentType = IntentType.CHAT
     target: Optional[str] = None
     actions: list[ActionStep] = Field(default_factory=list)
+    chat_prompt: Optional[str] = None
     display_response: str = ""
     requires_confirmation: bool = False
     clarification_question: Optional[str] = None

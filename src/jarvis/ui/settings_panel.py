@@ -20,15 +20,25 @@ from PySide6.QtWidgets import (
 )
 
 from jarvis.core.config import AppConfig
-from jarvis.core.constants import WHISPER_MODELS
+from jarvis.core.constants import (
+    AI_PROVIDERS,
+    DEFAULT_GEMINI_MODEL,
+    DEFAULT_OPENAI_MODEL,
+    PROVIDER_GEMINI,
+    PROVIDER_LABELS,
+    THINKING_LEVELS,
+    WHISPER_MODELS,
+)
 
 
 class SettingsPanel(QWidget):
     """Functional settings editor with keyring API key controls and hardware tests."""
 
     save_requested = Signal(object, str)  # (AppConfig, new_api_key_or_empty)
+    save_api_key_requested = Signal(str, str)  # (provider_name, api_key)
     delete_api_key_requested = Signal(str)  # provider_name
-    test_api_requested = Signal(str, str, str, str)  # provider, base_url, model, temp_key
+    provider_changed = Signal(str)  # provider_name
+    test_api_requested = Signal(str, str, str, str, str)  # provider, base_url, model, thinking_level, temp_key
     test_mic_requested = Signal(object)  # device_index or None
     open_shortcuts_requested = Signal()
 
@@ -47,7 +57,8 @@ class SettingsPanel(QWidget):
         # 1. AI Provider Section
         ai_card = QFrame()
         ai_card.setObjectName("GlassPanel")
-        ai_form = QFormLayout(ai_card)
+        self._ai_form = QFormLayout(ai_card)
+        ai_form = self._ai_form
         ai_form.setContentsMargins(16, 14, 16, 14)
         ai_form.setSpacing(10)
 
@@ -56,29 +67,37 @@ class SettingsPanel(QWidget):
         ai_form.addRow(ai_title)
 
         self._provider_combo = QComboBox()
-        self._provider_combo.addItems(["openai_compatible"])
+        for pid in AI_PROVIDERS:
+            self._provider_combo.addItem(PROVIDER_LABELS.get(pid, pid), pid)
+        self._provider_combo.currentIndexChanged.connect(self._on_provider_index_changed)
         self._base_url = QLineEdit()
         self._base_url.setPlaceholderText("https://api.openai.com/v1")
         self._model_name = QLineEdit()
-        self._model_name.setPlaceholderText("gpt-4o-mini")
+        self._model_name.setPlaceholderText(DEFAULT_GEMINI_MODEL)
+        self._thinking_combo = QComboBox()
+        self._thinking_combo.addItems(THINKING_LEVELS)
 
+        self._api_key_label = QLabel("Gemini API Key:")
         self._api_key_input = QLineEdit()
         self._api_key_input.setEchoMode(QLineEdit.EchoMode.Password)
         self._api_key_input.setPlaceholderText("Enter new API key to store in Windows Credential Manager")
 
-        self._key_status_lbl = QLabel("Not configured")
+        self._key_status_lbl = QLabel("Not Configured")
         self._key_status_lbl.setObjectName("MutedLabel")
 
         key_btns = QHBoxLayout()
-        self._delete_key_btn = QPushButton("Delete Stored Key")
+        self._save_key_btn = QPushButton("Save Gemini Key")
+        self._save_key_btn.clicked.connect(self._on_save_key)
+        self._delete_key_btn = QPushButton("Delete Gemini Key")
         self._delete_key_btn.setObjectName("DangerButton")
         self._delete_key_btn.clicked.connect(
-            lambda: self.delete_api_key_requested.emit(self._provider_combo.currentText())
+            lambda: self.delete_api_key_requested.emit(self.current_provider_id())
         )
-        self._test_api_btn = QPushButton("Test API Connection")
+        self._test_api_btn = QPushButton("Test Gemini Connection")
         self._test_api_btn.setObjectName("PrimaryButton")
         self._test_api_btn.clicked.connect(self._on_test_api)
         key_btns.addWidget(self._key_status_lbl, 1)
+        key_btns.addWidget(self._save_key_btn)
         key_btns.addWidget(self._delete_key_btn)
         key_btns.addWidget(self._test_api_btn)
 
@@ -90,7 +109,8 @@ class SettingsPanel(QWidget):
         ai_form.addRow("AI Provider:", self._provider_combo)
         ai_form.addRow("API Base URL:", self._base_url)
         ai_form.addRow("Model Identifier:", self._model_name)
-        ai_form.addRow("API Key:", self._api_key_input)
+        ai_form.addRow("Thinking Level:", self._thinking_combo)
+        ai_form.addRow(self._api_key_label, self._api_key_input)
         ai_form.addRow("Credential Status:", key_btns)
         ai_form.addRow("", self._api_test_result)
         ai_form.addRow("", self._stream_chk)
@@ -191,9 +211,15 @@ class SettingsPanel(QWidget):
         tts_voices: list[tuple[Optional[str], str]],
     ) -> None:
         self._current_config = config.model_copy(deep=True)
-        self._provider_combo.setCurrentText(config.ai.provider_name)
+        self._provider_combo.blockSignals(True)
+        idx = self._provider_combo.findData(config.ai.provider_name)
+        if idx >= 0:
+            self._provider_combo.setCurrentIndex(idx)
+        self._provider_combo.blockSignals(False)
         self._base_url.setText(config.ai.base_url)
         self._model_name.setText(config.ai.model)
+        self._thinking_combo.setCurrentText(config.ai.thinking_level)
+        self._update_provider_field_states(self.current_provider_id())
         self._api_key_input.clear()
         self._key_status_lbl.setText(key_masked_status)
         self._stream_chk.setChecked(config.ai.stream_responses)
@@ -238,13 +264,63 @@ class SettingsPanel(QWidget):
     def set_key_status(self, masked: str) -> None:
         self._key_status_lbl.setText(masked)
 
+    def current_provider_id(self) -> str:
+        return str(self._provider_combo.currentData() or PROVIDER_GEMINI)
+
+    def select_provider(self, provider_id: str) -> None:
+        idx = self._provider_combo.findData(provider_id)
+        if idx >= 0:
+            self._provider_combo.setCurrentIndex(idx)
+
+    def is_base_url_visible(self) -> bool:
+        return not self._base_url.isHidden()
+
+    def _on_provider_index_changed(self, _index: int) -> None:
+        provider_name = self.current_provider_id()
+        self._update_provider_field_states(provider_name)
+        if provider_name == PROVIDER_GEMINI:
+            if self._model_name.text().strip() in ("", DEFAULT_OPENAI_MODEL):
+                self._model_name.setText(DEFAULT_GEMINI_MODEL)
+        else:
+            if self._model_name.text().strip() in ("", DEFAULT_GEMINI_MODEL):
+                self._model_name.setText(DEFAULT_OPENAI_MODEL)
+        self._api_key_input.clear()
+        self._api_test_result.clear()
+        self.provider_changed.emit(provider_name)
+
+    def _update_provider_field_states(self, provider_name: str) -> None:
+        is_gemini = provider_name == PROVIDER_GEMINI
+        self._ai_form.setRowVisible(self._base_url, not is_gemini)
+        self._ai_form.setRowVisible(self._thinking_combo, is_gemini)
+        if is_gemini:
+            self._api_key_label.setText("Gemini API Key:")
+            self._save_key_btn.setText("Save Gemini Key")
+            self._delete_key_btn.setText("Delete Gemini Key")
+            self._test_api_btn.setText("Test Gemini Connection")
+            self._model_name.setPlaceholderText(DEFAULT_GEMINI_MODEL)
+        else:
+            self._api_key_label.setText("OpenAI API Key:")
+            self._save_key_btn.setText("Save OpenAI Key")
+            self._delete_key_btn.setText("Delete OpenAI Key")
+            self._test_api_btn.setText("Test OpenAI Connection")
+            self._model_name.setPlaceholderText(DEFAULT_OPENAI_MODEL)
+
+    def _on_save_key(self) -> None:
+        key = self._api_key_input.text().strip()
+        if not key:
+            self.set_api_test_result(False, "Enter an API key before saving.")
+            return
+        self._api_key_input.clear()
+        self.save_api_key_requested.emit(self.current_provider_id(), key)
+
     def _on_test_api(self) -> None:
         self._api_test_result.setStyleSheet("color: #00E5FF;")
-        self._api_test_result.setText("Testing connection...")
+        self._api_test_result.setText("Connecting...")
         self.test_api_requested.emit(
-            self._provider_combo.currentText(),
+            self.current_provider_id(),
             self._base_url.text().strip(),
             self._model_name.text().strip(),
+            self._thinking_combo.currentText(),
             self._api_key_input.text().strip(),
         )
 
@@ -255,9 +331,12 @@ class SettingsPanel(QWidget):
 
     def _on_save(self) -> None:
         cfg = self._current_config.model_copy(deep=True)
-        cfg.ai.provider_name = self._provider_combo.currentText()
+        cfg.ai.provider_name = self.current_provider_id()
         cfg.ai.base_url = self._base_url.text().strip() or cfg.ai.base_url
-        cfg.ai.model = self._model_name.text().strip() or cfg.ai.model
+        cfg.ai.model = self._model_name.text().strip() or (
+            DEFAULT_GEMINI_MODEL if cfg.ai.provider_name == PROVIDER_GEMINI else DEFAULT_OPENAI_MODEL
+        )
+        cfg.ai.thinking_level = self._thinking_combo.currentText()
         cfg.ai.stream_responses = self._stream_chk.isChecked()
 
         cfg.voice.input_device_index = self._mic_combo.currentData()

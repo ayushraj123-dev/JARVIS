@@ -82,10 +82,14 @@ class CommandRouter:
             cleaned_parts.append(cleaned_part)
 
         steps: list[ActionStep] = []
-        for part in cleaned_parts:
+        chat_parts: list[str] = []
+        for idx, part in enumerate(cleaned_parts):
             step = self._classify_single_target(part)
             if step is not None:
                 steps.append(step)
+            elif idx > 0:
+                # Secondary clause is conversational/AI (e.g. "Open Chrome and explain quantum computing")
+                chat_parts.append(parts[idx])
 
         if not steps:
             if allow_unknown_fallback and len(cleaned_parts) == 1:
@@ -95,10 +99,15 @@ class CommandRouter:
                 return CommandDecision(intent=IntentType.OPEN_APP, target=target)
             return None
 
-        if len(steps) == 1:
+        chat_prompt = " and ".join(chat_parts).strip() if chat_parts else None
+        if len(steps) == 1 and not chat_prompt:
             return CommandDecision(intent=steps[0].intent, target=steps[0].target)
 
-        return CommandDecision(intent=IntentType.MULTI_ACTION, actions=steps)
+        return CommandDecision(
+            intent=IntentType.MULTI_ACTION,
+            actions=steps,
+            chat_prompt=chat_prompt,
+        )
 
     def _classify_single_target(self, raw_target: str) -> Optional[ActionStep]:
         cleaned = raw_target.strip()
@@ -137,7 +146,15 @@ class CommandRouter:
             {"role": "user", "content": user_text},
         ]
         try:
-            raw = provider.chat(messages)
+            classify_fn = getattr(provider, "classify_structured", None)
+            if callable(classify_fn):
+                raw = classify_fn(
+                    router_prompt,
+                    user_text,
+                    CommandDecision.model_json_schema(),
+                )
+            else:
+                raw = provider.chat(messages)
             parsed = parse_decision_json(raw)
             if parsed is not None:
                 return parsed

@@ -20,6 +20,7 @@ class ChatPanel(QWidget):
     """Rich conversation view with streaming support and local controls."""
 
     message_submitted = Signal(str)
+    retry_requested = Signal()
     clear_requested = Signal()
     new_conversation_requested = Signal()
 
@@ -37,10 +38,13 @@ class ChatPanel(QWidget):
         header_row.addWidget(title)
         header_row.addStretch(1)
 
+        retry_btn = QPushButton("Retry Last")
+        retry_btn.clicked.connect(self.retry_requested.emit)
         new_btn = QPushButton("New Conversation")
         new_btn.clicked.connect(self.new_conversation_requested.emit)
         clear_btn = QPushButton("Clear")
         clear_btn.clicked.connect(self._clear_view)
+        header_row.addWidget(retry_btn)
         header_row.addWidget(new_btn)
         header_row.addWidget(clear_btn)
         layout.addLayout(header_row)
@@ -57,11 +61,11 @@ class ChatPanel(QWidget):
         self._input = QLineEdit()
         self._input.setPlaceholderText("Type a message or command...")
         self._input.returnPressed.connect(self._on_send)
-        send_btn = QPushButton("Send")
-        send_btn.setObjectName("PrimaryButton")
-        send_btn.clicked.connect(self._on_send)
+        self._send_btn = QPushButton("Send")
+        self._send_btn.setObjectName("PrimaryButton")
+        self._send_btn.clicked.connect(self._on_send)
         input_row.addWidget(self._input, 1)
-        input_row.addWidget(send_btn)
+        input_row.addWidget(self._send_btn)
         layout.addLayout(input_row)
 
     def _on_send(self) -> None:

@@ -22,7 +22,9 @@
    - Verify `LISTENING` waveform reacts to voice, `PROCESSING` animates during Whisper transcription, and transcribed text appears in chat.
    - Verify `SPEAKING` state animates during SAPI TTS playback and **Stop Voice** interrupts immediately.
 
-5. **AI Provider & Security**
-   - Enter API Base URL, Model, and API Key in Settings and save.
-   - Restart the app and verify the API key is NOT displayed in Settings or `config.json` or `jarvis.log`.
-   - Click **Test API Connection** and verify live status.
+5. **AI Provider (Gemini 4 Hydrogen) & Security**
+   - In **Settings**, confirm `google_gemini` and `gemini-4-hydrogen` are selected by default, with Thinking Level options (`LOW`, `MEDIUM`, `HIGH`, `XHIGH`).
+   - Enter your Google Gemini API key and click **Save Settings** (stored separately from any OpenAI-compatible key in Windows Credential Manager).
+   - Restart the app and verify the API key is NOT displayed in Settings, `config.json`, or `jarvis.log`, and Telemetry shows `Key Configured (Unverified)` until tested or used.
+   - Click **Test API Connection** to run a live `gemini-4-hydrogen` Interactions API check and confirm Telemetry updates to `Connected` (or an accurate status such as `Service Unavailable` / `Invalid API Key` / `Rate Limited`).
+   - Test a conversational query, verify **Retry Last** recovers cleanly from any transient API error, and verify switching to `openai_compatible` retains separate credentials.

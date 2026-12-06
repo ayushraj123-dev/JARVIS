@@ -38,4 +38,14 @@ def test_corrupt_config_falls_back_to_defaults(tmp_path: Path) -> None:
     cfg_file.write_text("{corrupt json", encoding="utf-8")
     mgr = ConfigManager(config_path=cfg_file)
     assert isinstance(mgr.config, AppConfig)
-    assert mgr.config.ai.model == "gpt-4o-mini"
+    assert mgr.config.ai.provider_name == "google_gemini"
+    assert mgr.config.ai.model == "gemini-4-hydrogen"
+    assert mgr.config.ai.thinking_level == "LOW"
+
+
+def test_thinking_level_validation() -> None:
+    for level in ("low", "MEDIUM", "high", "XHIGH"):
+        cfg = AIConfig(thinking_level=level)
+        assert cfg.thinking_level == level.upper()
+    with pytest.raises(ValidationError):
+        AIConfig(thinking_level="INVALID_LEVEL")

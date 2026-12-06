@@ -85,15 +85,15 @@ class OnboardingDialog(QDialog):
         form.setContentsMargins(14, 12, 14, 12)
         form.setSpacing(8)
 
-        self._base_url = QLineEdit(base_url)
+        self._provider_lbl = QLabel("Google Gemini (Interactions API)")
         self._model = QLineEdit(model_name)
         self._api_key = QLineEdit()
         self._api_key.setEchoMode(QLineEdit.EchoMode.Password)
-        self._api_key.setPlaceholderText("Leave blank to keep existing or use offline mode")
+        self._api_key.setPlaceholderText("Enter Gemini API key (or leave blank for offline mode)")
 
-        form.addRow("API Base URL:", self._base_url)
+        form.addRow("AI Provider:", self._provider_lbl)
         form.addRow("Model Name:", self._model)
-        form.addRow("API Key:", self._api_key)
+        form.addRow("Gemini API Key:", self._api_key)
         layout.addWidget(ai_card)
 
         # Mic test row
@@ -133,7 +133,7 @@ class OnboardingDialog(QDialog):
 
     def values(self) -> tuple[str, str, str]:
         return (
-            self._base_url.text().strip(),
+            "",
             self._model.text().strip(),
             self._api_key.text().strip(),
         )

@@ -19,6 +19,7 @@ class ControlBar(QFrame):
 
     toggle_listen_requested = Signal()
     stop_speaking_requested = Signal()
+    cancel_request_requested = Signal()
     text_submitted = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -42,6 +43,13 @@ class ControlBar(QFrame):
         self._stop_tts_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._stop_tts_btn.clicked.connect(self.stop_speaking_requested.emit)
         layout.addWidget(self._stop_tts_btn)
+
+        self._cancel_req_btn = QPushButton("Cancel Request")
+        self._cancel_req_btn.setObjectName("DangerButton")
+        self._cancel_req_btn.setEnabled(False)
+        self._cancel_req_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._cancel_req_btn.clicked.connect(self.cancel_request_requested.emit)
+        layout.addWidget(self._cancel_req_btn)
 
         self._input = QLineEdit()
         self._input.setPlaceholderText("Ask J.A.R.V.I.S. anything or say 'Open Chrome'...")
@@ -85,6 +93,10 @@ class ControlBar(QFrame):
 
     def set_status(self, state_name: str) -> None:
         self._status_lbl.setText(state_name)
+
+    def set_ai_processing(self, active: bool) -> None:
+        self._cancel_req_btn.setEnabled(active)
+        self._send_btn.setEnabled(not active)
 
     def set_audio_level(self, level: float) -> None:
         self._level_bar.setValue(int(max(0.0, min(1.0, level)) * 100))

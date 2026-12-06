@@ -17,10 +17,12 @@ from jarvis.core.constants import (
     DEFAULT_AI_TEMPERATURE,
     DEFAULT_AI_TIMEOUT_SECONDS,
     DEFAULT_MAX_HISTORY_MESSAGES,
+    DEFAULT_THINKING_LEVEL,
     DEFAULT_TTS_RATE,
     DEFAULT_TTS_VOLUME,
     DEFAULT_WHISPER_LANGUAGE,
     DEFAULT_WHISPER_MODEL,
+    THINKING_LEVELS,
 )
 from jarvis.utils.paths import get_config_file
 from jarvis.utils.validators import is_valid_http_url
@@ -34,10 +36,19 @@ class AIConfig(BaseModel):
     provider_name: str = DEFAULT_AI_PROVIDER
     base_url: str = DEFAULT_AI_BASE_URL
     model: str = DEFAULT_AI_MODEL
+    thinking_level: str = DEFAULT_THINKING_LEVEL
     temperature: float = Field(default=DEFAULT_AI_TEMPERATURE, ge=0.0, le=2.0)
     max_tokens: int = Field(default=DEFAULT_AI_MAX_TOKENS, ge=64, le=16384)
     timeout_seconds: float = Field(default=DEFAULT_AI_TIMEOUT_SECONDS, ge=5.0, le=120.0)
     stream_responses: bool = True
+
+    @field_validator("thinking_level")
+    @classmethod
+    def validate_thinking_level(cls, value: str) -> str:
+        cleaned = value.strip().upper()
+        if cleaned not in THINKING_LEVELS:
+            raise ValueError(f"thinking_level must be one of {THINKING_LEVELS}.")
+        return cleaned
 
     @field_validator("base_url")
     @classmethod
@@ -90,6 +101,7 @@ class AppConfig(BaseModel):
     ui: UIConfig = Field(default_factory=UIConfig)
     automation: AutomationConfig = Field(default_factory=AutomationConfig)
     onboarding_completed: bool = False
+    gemini_migration_prompted: bool = False
 
 
 class ConfigManager:
@@ -102,7 +114,7 @@ class ConfigManager:
     def load(self) -> AppConfig:
         """Load configuration from disk or return defaults if missing/corrupt."""
         if not self.config_path.exists():
-            cfg = AppConfig()
+            cfg = AppConfig(gemini_migration_prompted=True)
             self.save(cfg)
             return cfg
         try:

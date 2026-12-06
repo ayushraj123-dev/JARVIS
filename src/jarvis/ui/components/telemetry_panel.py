@@ -30,9 +30,9 @@ class TelemetryPanel(QFrame):
         header.setObjectName("SectionTitle")
         layout.addWidget(header)
 
-        self._provider_lbl = self._add_metric(layout, "AI Provider", "openai_compatible")
-        self._model_lbl = self._add_metric(layout, "Connected Model", "gpt-4o-mini")
-        self._api_status_lbl = self._add_metric(layout, "API Status", "Not Tested")
+        self._provider_lbl = self._add_metric(layout, "AI Provider", "Google Gemini")
+        self._model_lbl = self._add_metric(layout, "Connected Model", "gemini-4-hydrogen")
+        self._api_status_lbl = self._add_metric(layout, "API Status", "Not Configured")
         self._mic_status_lbl = self._add_metric(layout, "Microphone", "Checking...")
         self._voice_lbl = self._add_metric(layout, "Output Voice", "System Default")
         self._last_cmd_lbl = self._add_metric(layout, "Last Command", "None")
