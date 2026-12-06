@@ -8,7 +8,7 @@ A native, AI-powered futuristic Windows 11 desktop assistant built with Python 3
 - **Natural Voice Output (TTS)**: Non-blocking Windows SAPI speech synthesis (`pyttsx3`) with selectable voices, speed, volume, and immediate interrupt/stop.
 - **AI Engine & Command Router**: Primary **Google Gemini** (`gemini-4-hydrogen`) integration via the official `google-genai` Interactions API (with `LOW`/`MEDIUM`/`HIGH`/`XHIGH` thinking levels, streaming, and native structured outputs), plus an optional OpenAI-compatible provider, bounded conversation context, and Pydantic-validated intent routing (`CHAT`, `OPEN_APP`, `OPEN_FOLDER`, `MULTI_ACTION`, `GET_TIME`, `CLARIFY`).
 - **Secure Windows Automation**: Strict allowlist-based application and folder launcher (`os.startfile` and `subprocess.Popen(..., shell=False)`). No arbitrary shell execution. API keys are stored exclusively in Windows Credential Manager via `keyring`.
-- **Offline Resilience**: Preconfigured exact application/folder commands and time queries continue working even without an API key or internet connection.
+- **Offline Windows Control Pack**: Local volume/mute (`comtypes` Core Audio), WMI screen brightness, battery & uptime queries, session lock (with confirmation), media playback keys, window management, safe read-only file search (restricted to configured folders), and multi-item Workspace Profiles — all available via the **Desktop Control** panel or natural-language commands without requiring an API key.
 
 ## Quick Start (Development)
 1. Run setup:

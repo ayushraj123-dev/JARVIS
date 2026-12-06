@@ -22,8 +22,9 @@ from jarvis.automation.app_registry import AppRegistry
 from jarvis.automation.folder_registry import FolderRegistry
 from jarvis.automation.voice_command_normalizer import VoiceCommandNormalizer
 from jarvis.automation.website_registry import WebsiteRegistry
+from jarvis.automation.workspace_registry import WorkspaceRegistry
 from jarvis.core.command_router import CommandRouter
-from jarvis.core.config import AppConfig, ConfigManager
+from jarvis.core.config import AppConfig, ConfigManager, WorkspaceProfileConfig
 from jarvis.core.constants import (
     AssistantState,
     DEFAULT_GEMINI_MODEL,
@@ -394,9 +395,20 @@ class JarvisController(QObject):
         self.app_registry = AppRegistry(custom_apps=self.config.automation.custom_apps)
         self.folder_registry = FolderRegistry(custom_folders=self.config.automation.custom_folders)
         self.website_registry = WebsiteRegistry(custom_websites=self.config.automation.custom_websites)
-        self.validator = ActionValidator(self.app_registry, self.folder_registry, self.website_registry)
+        self.workspace_registry = WorkspaceRegistry(profiles=self.config.automation.workspaces)
+        self.validator = ActionValidator(
+            self.app_registry,
+            self.folder_registry,
+            self.website_registry,
+            self.workspace_registry,
+        )
         self.executor = ActionExecutor(self.validator)
-        self.router = CommandRouter(self.app_registry, self.folder_registry, self.website_registry)
+        self.router = CommandRouter(
+            self.app_registry,
+            self.folder_registry,
+            self.website_registry,
+            self.workspace_registry,
+        )
         self.voice_normalizer = VoiceCommandNormalizer(
             self.app_registry,
             self.folder_registry,
@@ -455,11 +467,19 @@ class JarvisController(QObject):
         )
         self.audio_manager.tts_finished.connect(self._on_tts_finished)
 
-        # Shortcuts management
+        # Shortcuts / Desktop Control management
         self.window.shortcuts_panel.app_added.connect(self._add_custom_app)
         self.window.shortcuts_panel.app_removed.connect(self._remove_custom_app)
         self.window.shortcuts_panel.folder_added.connect(self._add_custom_folder)
         self.window.shortcuts_panel.folder_removed.connect(self._remove_custom_folder)
+        self.window.shortcuts_panel.website_added.connect(self._add_custom_website)
+        self.window.shortcuts_panel.website_removed.connect(self._remove_custom_website)
+        self.window.shortcuts_panel.workspace_added.connect(self._add_workspace)
+        self.window.shortcuts_panel.workspace_removed.connect(self._remove_workspace)
+        self.window.shortcuts_panel.workspace_launch_requested.connect(
+            lambda name: self.handle_user_input(f"Open {name} workspace")
+        )
+        self.window.shortcuts_panel.command_requested.connect(self.handle_user_input)
 
         # Settings
         self.window.settings_panel.save_requested.connect(self._save_settings)
@@ -480,6 +500,8 @@ class JarvisController(QObject):
         self.window.shortcuts_panel.populate(
             self.app_registry.list_table_rows(),
             self.folder_registry.list_table_rows(),
+            self.website_registry.list_table_rows(),
+            self.workspace_registry.list_table_rows(),
         )
         self.window.dashboard.core_widget.set_animations_enabled(
             self.config.ui.animations_enabled,
@@ -631,14 +653,19 @@ class JarvisController(QObject):
         local_decision = self.router.interpret_local(cleaned, allow_unknown_fallback=(provider is None))
 
         if local_decision is not None:
-            if local_decision.intent in (
-                IntentType.OPEN_APP,
-                IntentType.OPEN_FOLDER,
-                IntentType.OPEN_WEBSITE,
-                IntentType.GET_TIME,
-            ):
-                steps = [ActionStep(intent=local_decision.intent, target=local_decision.target)]
-                self._dispatch_local_actions(cleaned, steps)
+            if local_decision.intent == IntentType.LOCK_PC:
+                confirm = QMessageBox.question(
+                    self.window,
+                    "Confirm Lock Session",
+                    "Are you sure you want to lock your Windows session?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                if confirm != QMessageBox.StandardButton.Yes:
+                    self.window.chat_panel.append_assistant_message("Lock PC cancelled.")
+                    self.window.shortcuts_panel.set_action_result(False, "Lock PC cancelled by user.")
+                    return
+                self._dispatch_local_actions(cleaned, [ActionStep(intent=IntentType.LOCK_PC)])
                 return
 
             if local_decision.intent == IntentType.MULTI_ACTION:
@@ -646,6 +673,17 @@ class JarvisController(QObject):
                     self._dispatch_local_actions(cleaned, local_decision.actions)
                 if local_decision.chat_prompt:
                     self._dispatch_ai_request(local_decision.chat_prompt, provider)
+                return
+
+            if local_decision.intent not in (IntentType.CHAT, IntentType.CLARIFY):
+                steps = [
+                    ActionStep(
+                        intent=local_decision.intent,
+                        target=local_decision.target,
+                        value=local_decision.value,
+                    )
+                ]
+                self._dispatch_local_actions(cleaned, steps)
                 return
 
         # 3. AI Request Path (independent of local command execution)
@@ -683,6 +721,7 @@ class JarvisController(QObject):
         if succeeded_targets:
             self.window.telemetry_panel.set_last_command(", ".join(succeeded_targets))
         if final_msg:
+            self.window.shortcuts_panel.set_action_result(all(r.success for r in results), final_msg)
             self._conversation_record_local(user_text, final_msg)
             self.window.chat_panel.append_assistant_message(final_msg)
             self.window.dashboard.add_feed_entry("J.A.R.V.I.S.", final_msg, "#00E5FF")
@@ -892,6 +931,52 @@ class JarvisController(QObject):
         if not self.is_processing and self.state_manager.state == AssistantState.ERROR:
             self.state_manager.set_state(AssistantState.IDLE, "System Ready")
 
+    def _refresh_desktop_control_tables(self) -> None:
+        self.window.shortcuts_panel.populate(
+            self.app_registry.list_table_rows(),
+            self.folder_registry.list_table_rows(),
+            self.website_registry.list_table_rows(),
+            self.workspace_registry.list_table_rows(),
+        )
+
+    def _add_custom_website(self, alias: str, url: str) -> None:
+        try:
+            key = self.website_registry.add_custom_website(alias, url)
+            self.config.automation.custom_websites[alias.strip()] = url.strip()
+            self.config_manager.save(self.config)
+            self._refresh_desktop_control_tables()
+            self.window.shortcuts_panel.set_action_result(True, f"Added website shortcut '{key}'.")
+        except ValueError as exc:
+            self.window.shortcuts_panel.set_action_result(False, str(exc))
+
+    def _remove_custom_website(self, key: str) -> None:
+        if self.website_registry.remove_custom_website(key):
+            self.config.automation.custom_websites = {
+                k: v for k, v in self.config.automation.custom_websites.items() if k.lower().replace(" ", "_") != key
+            }
+            self.config_manager.save(self.config)
+            self._refresh_desktop_control_tables()
+            self.window.shortcuts_panel.set_action_result(True, f"Removed website shortcut '{key}'.")
+
+    def _add_workspace(self, name: str, apps_csv: str, folders_csv: str, webs_csv: str) -> None:
+        profile = WorkspaceProfileConfig(
+            apps=[x.strip() for x in apps_csv.split(",") if x.strip()],
+            folders=[x.strip() for x in folders_csv.split(",") if x.strip()],
+            websites=[x.strip() for x in webs_csv.split(",") if x.strip()],
+        )
+        key = self.workspace_registry.add_profile(name, profile)
+        self.config.automation.workspaces[key] = profile
+        self.config_manager.save(self.config)
+        self._refresh_desktop_control_tables()
+        self.window.shortcuts_panel.set_action_result(True, f"Saved workspace profile '{key}'.")
+
+    def _remove_workspace(self, name: str) -> None:
+        if self.workspace_registry.remove_profile(name):
+            self.config.automation.workspaces.pop(name, None)
+            self.config_manager.save(self.config)
+            self._refresh_desktop_control_tables()
+            self.window.shortcuts_panel.set_action_result(True, f"Removed workspace profile '{name}'.")
+
     def _add_custom_app(self, alias: str, path: str) -> None:
         key = self.app_registry.add_custom_app(alias, path)
         self.config.automation.custom_apps[alias.strip()] = path.strip()
@@ -899,6 +984,8 @@ class JarvisController(QObject):
         self.window.shortcuts_panel.populate(
             self.app_registry.list_table_rows(),
             self.folder_registry.list_table_rows(),
+            self.website_registry.list_table_rows(),
+            self.workspace_registry.list_table_rows(),
         )
         self.window.telemetry_panel.add_activity(f"Added app alias '{key}'")
 
@@ -921,6 +1008,8 @@ class JarvisController(QObject):
         self.window.shortcuts_panel.populate(
             self.app_registry.list_table_rows(),
             self.folder_registry.list_table_rows(),
+            self.website_registry.list_table_rows(),
+            self.workspace_registry.list_table_rows(),
         )
         self.window.telemetry_panel.add_activity(f"Added folder alias '{norm}'")
 

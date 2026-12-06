@@ -11,11 +11,9 @@
    - Verify `IDLE` breathing animation runs smoothly without high CPU usage.
    - Switch between Dashboard, AI Conversation, Command History, App & Folder Shortcuts, Settings, and About.
 
-3. **Offline Automation Commands**
-   - Type `"Open Notepad"` -> confirms Notepad opens and action status is logged.
-   - Type `"Open Downloads"` -> confirms Downloads folder opens in Explorer.
-   - Type `"Open Notepad and Downloads"` -> confirms sequential multi-action execution.
-   - Type `"Open NonExistentApp"` -> confirms graceful refusal without crash.
+3. **Offline Desktop Control Pack**
+   - Type `"Open Notepad"`, `"Open Downloads"`, `"Open YouTube"`, `"Set my volume to 40 percent"`, `"Battery status"`, `"System uptime"`, `"Find my Python files"`, and `"Open my coding workspace"`.
+   - Confirm each executes locally without calling Gemini, updates **Recent Result** in **Desktop Control**, and `"Lock my computer"` prompts for confirmation before locking.
 
 4. **Voice Input (STT), Calibration & Output (TTS)**
    - In **Settings**, click **Record & Transcribe (2.5s)** to verify your active microphone's hardware sample rate, RMS/peak levels, clipping status, raw transcript, and detected language.

@@ -14,6 +14,7 @@ from jarvis.ai.system_prompts import build_router_prompt
 from jarvis.automation.app_registry import AppRegistry
 from jarvis.automation.folder_registry import FolderRegistry
 from jarvis.automation.website_registry import WebsiteRegistry
+from jarvis.automation.workspace_registry import WorkspaceRegistry
 from jarvis.core.schemas import ActionStep, CommandDecision, IntentType
 
 logger = logging.getLogger("jarvis.core.router")
@@ -25,6 +26,24 @@ _TIME_PATTERNS = re.compile(
 _LAUNCH_VERB_PREFIX = re.compile(
     r"^(?:please\s+|jarvis[,\s]+|can you\s+|could you\s+|would you\s+)*"
     r"(?:open|launch|start|run|bring up|show me|show|take me to|go to)\s+(.+)$",
+    re.IGNORECASE,
+)
+_SET_VOL_RE = re.compile(
+    r"\b(?:set|change)\s+(?:my\s+|the\s+)?volume\s+(?:to\s+)?(\d{1,3})\s*(?:%|percent)?\b"
+    r"|\bvolume\s+(?:to\s+)?(\d{1,3})\s*(?:%|percent)\b",
+    re.IGNORECASE,
+)
+_SET_BRI_RE = re.compile(
+    r"\b(?:set|change)\s+(?:my\s+|the\s+)?(?:screen\s+)?brightness\s+(?:to\s+)?(\d{1,3})\s*(?:%|percent)?\b"
+    r"|\bbrightness\s+(?:to\s+)?(\d{1,3})\s*(?:%|percent)\b",
+    re.IGNORECASE,
+)
+_SWITCH_APP_RE = re.compile(
+    r"^(?:please\s+|jarvis[,\s]+)*(?:switch to|focus|bring up window)\s+(.+)$",
+    re.IGNORECASE,
+)
+_FILE_SEARCH_RE = re.compile(
+    r"^(?:please\s+|jarvis[,\s]+)*(?:find|search for|search|locate)\s+(.+)$",
     re.IGNORECASE,
 )
 
@@ -54,10 +73,12 @@ class CommandRouter:
         app_registry: AppRegistry,
         folder_registry: FolderRegistry,
         website_registry: Optional[WebsiteRegistry] = None,
+        workspace_registry: Optional[WorkspaceRegistry] = None,
     ) -> None:
         self.app_registry = app_registry
         self.folder_registry = folder_registry
         self.website_registry = website_registry or WebsiteRegistry()
+        self.workspace_registry = workspace_registry or WorkspaceRegistry()
 
     def interpret_local(
         self,
@@ -71,6 +92,11 @@ class CommandRouter:
 
         if _TIME_PATTERNS.search(text):
             return CommandDecision(intent=IntentType.GET_TIME, display_response="Checking the time.")
+
+        # System, Media, Window, File Search & Workspace fast-path
+        sys_decision = self._match_system_or_control(text)
+        if sys_decision is not None:
+            return sys_decision
 
         # Support multi-action phrases joined by ' and ' or ' & '
         match = _LAUNCH_VERB_PREFIX.match(text)
@@ -116,12 +142,85 @@ class CommandRouter:
             chat_prompt=chat_prompt,
         )
 
+    def _match_system_or_control(self, text: str) -> Optional[CommandDecision]:
+        low = text.lower().strip().rstrip(".!?")
+        for prefix in ("jarvis,", "jarvis", "please", "can you", "could you"):
+            if low.startswith(prefix + " "):
+                low = low[len(prefix) :].strip()
+
+        # Volume
+        m_vol = _SET_VOL_RE.search(low)
+        if m_vol:
+            val = int(m_vol.group(1) or m_vol.group(2))
+            return CommandDecision(intent=IntentType.SET_VOLUME, value=val)
+        if re.search(r"\b(increase volume|volume up|turn up(?: the)? volume|louder)\b", low):
+            return CommandDecision(intent=IntentType.VOLUME_UP)
+        if re.search(r"\b(decrease volume|volume down|turn down(?: the)? volume|quieter)\b", low):
+            return CommandDecision(intent=IntentType.VOLUME_DOWN)
+        if re.search(r"\b(unmute|unmute audio|unmute volume)\b", low):
+            return CommandDecision(intent=IntentType.UNMUTE)
+        if re.search(r"\b(mute|mute audio|mute volume)\b", low):
+            return CommandDecision(intent=IntentType.MUTE)
+        if re.search(r"\b(what(?:'s| is)(?: my| the)? volume|current volume|get volume)\b", low):
+            return CommandDecision(intent=IntentType.GET_VOLUME)
+
+        # Brightness
+        m_bri = _SET_BRI_RE.search(low)
+        if m_bri:
+            val = int(m_bri.group(1) or m_bri.group(2))
+            return CommandDecision(intent=IntentType.SET_BRIGHTNESS, value=val)
+        if re.search(r"\b(increase brightness|brightness up|screen brighter|make(?: the)? screen brighter)\b", low):
+            return CommandDecision(intent=IntentType.BRIGHTNESS_UP)
+        if re.search(r"\b(decrease brightness|brightness down|dim(?: the)? screen|screen dimmer)\b", low):
+            return CommandDecision(intent=IntentType.BRIGHTNESS_DOWN)
+
+        # Session / Power / Info
+        if re.search(r"\b(lock(?: my| the)? (?:computer|pc|screen|session|workstation))\b", low):
+            return CommandDecision(intent=IntentType.LOCK_PC, requires_confirmation=True)
+        if re.search(r"\b(battery status|how much battery|check battery|battery level)\b", low):
+            return CommandDecision(intent=IntentType.GET_BATTERY)
+        if re.search(r"\b(system uptime|uptime|how long has my pc been on)\b", low):
+            return CommandDecision(intent=IntentType.GET_UPTIME)
+
+        # Media
+        if re.search(r"\b(pause(?: my)? music|pause media|pause playback|pause)\b", low) and "paused" not in low:
+            return CommandDecision(intent=IntentType.MEDIA_PAUSE)
+        if re.search(r"\b(play(?: my)? music|resume(?: my)? music|play media|play/pause)\b", low):
+            return CommandDecision(intent=IntentType.MEDIA_PLAY)
+        if re.search(r"\b(next track|next song|skip(?: this)? song|skip track)\b", low):
+            return CommandDecision(intent=IntentType.MEDIA_NEXT)
+        if re.search(r"\b(previous track|previous song|last song|go back a song)\b", low):
+            return CommandDecision(intent=IntentType.MEDIA_PREVIOUS)
+
+        # Window management
+        if re.search(r"\b(minimize everything|minimize all(?: windows)?|show desktop)\b", low):
+            return CommandDecision(intent=IntentType.MINIMIZE_ALL)
+        if re.search(r"\b(restore(?: all)? windows|unminimize)\b", low):
+            return CommandDecision(intent=IntentType.RESTORE_WINDOWS)
+        if re.search(r"\b(maximize(?: the| active)? window)\b", low):
+            return CommandDecision(intent=IntentType.MAXIMIZE_WINDOW)
+        if re.search(r"\b(minimize(?: the| active)? window)\b", low):
+            return CommandDecision(intent=IntentType.MINIMIZE_WINDOW)
+
+        m_sw = _SWITCH_APP_RE.match(text.strip().rstrip(".!?"))
+        if m_sw:
+            return CommandDecision(intent=IntentType.SWITCH_APP, target=m_sw.group(1).strip())
+
+        # File search
+        m_fs = _FILE_SEARCH_RE.match(text.strip().rstrip(".!?"))
+        if m_fs:
+            return CommandDecision(intent=IntentType.FILE_SEARCH, target=m_fs.group(1).strip())
+
+        return None
+
     def _classify_single_target(self, raw_target: str) -> Optional[ActionStep]:
         cleaned = raw_target.strip()
         for prefix in ("my ", "the "):
             if cleaned.lower().startswith(prefix):
                 cleaned = cleaned[len(prefix) :].strip()
 
+        if self.workspace_registry.resolve(cleaned) is not None:
+            return ActionStep(intent=IntentType.OPEN_WORKSPACE, target=cleaned)
         if self.website_registry.resolve(cleaned) is not None:
             return ActionStep(intent=IntentType.OPEN_WEBSITE, target=cleaned)
         if self.folder_registry.resolve(cleaned) is not None:

@@ -3,14 +3,14 @@
 | Stage | Description | Status | Notes |
 |---|---|---|---|
 | Stage 1 | Project inspection, architecture, scaffold, Python 3.12 venv | Complete | Python 3.12.14 `.venv` via `uv`, docs, scripts |
-| Stage 2 | Futuristic PySide6 GUI & Animated Core | Complete | `JarvisCoreWidget`, dark cyan/violet console, onboarding |
-| Stage 3 | Voice Engine (Capture, faster-whisper STT, pyttsx3 TTS) | Complete | Isolated per-session `recording_id` buffers, `MIN_SPEECH_RMS=0.008` guard (no silent noise amplification), single-pass `aggregate_segments` with overlap dedup, `TranscriptValidator` repetition detector |
+| Stage 2 | Futuristic PySide6 GUI & Animated Core | Complete | `JarvisCoreWidget`, **Desktop Control** tabbed hub, onboarding |
+| Stage 3 | Voice Engine (Capture, faster-whisper STT, pyttsx3 TTS) | Complete | `small.en` default, isolated `recording_id`, `TranscriptValidator`, `VoiceCommandNormalizer` |
 | Stage 4 | AI Engine, Keyring Security & Provider Layer | Complete | `GeminiProvider` (`gemini-4-hydrogen`, v1 Interactions API) + bounded `HttpRetryOptions` |
-| Stage 5 | Natural Language Command Router & Windows Automation | Complete | `WebsiteRegistry`, `VoiceCommandNormalizer`, `MAX_LOCAL_ACTIONS_PER_REQUEST=3` + action deduplication |
-| Stage 6 | End-to-End Integration | Complete | `Last Command` telemetry updates only on validated/successful execution; rejected transcripts blocked from Gemini and automation |
-| Stage 7 | Automated & Runtime Testing | Complete | 59/59 `pytest` tests passing |
-| Stage 8 | PyInstaller Windows EXE Packaging & Verification | Complete | Rebuilt `dist\JARVIS\JARVIS.exe` and verified launch |
+| Stage 5 | Offline Windows Control Pack & Router | Complete | `system_controls` (volume/brightness/lock/battery/uptime), `media_controls`, `window_manager`, `file_search`, `workspace_registry` |
+| Stage 6 | End-to-End Integration | Complete | Dual-worker isolation, confirmation for `LOCK_PC`, `Last Command` telemetry |
+| Stage 7 | Automated & Runtime Testing | Complete | 65/65 `pytest` tests passing; read-only Windows APIs verified |
+| Stage 8 | PyInstaller Windows EXE Packaging & Verification | In Progress | Rebuilding `dist\JARVIS\JARVIS.exe` |
 
 ## Test Results
-- `.venv\Scripts\pytest.exe -p no:cacheprovider -v`: **59 passed in 19.23s**.
-- Real audio diagnostic tool: `scripts/test_audio_diagnostic.py` (opt-in WAV capture, playback, A/B prompt test, per-segment metrics, and validator output).
+- `.venv\Scripts\pytest.exe -p no:cacheprovider -v`: **65 passed in 23.44s**.
+- Live read-only hardware check: `get_volume`, `get_brightness`, `get_battery_status`, `get_system_uptime`, `list_open_windows` verified on host.

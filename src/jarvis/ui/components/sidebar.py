@@ -15,7 +15,7 @@ class Sidebar(QFrame):
         ("dashboard", "  Dashboard"),
         ("chat", "  AI Conversation"),
         ("history", "  Command History"),
-        ("shortcuts", "  App & Folder Shortcuts"),
+        ("shortcuts", "  Desktop Control"),
         ("settings", "  Settings"),
         ("about", "  About"),
     ]

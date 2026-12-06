@@ -18,6 +18,33 @@ class IntentType(str, Enum):
     MULTI_ACTION = "MULTI_ACTION"
     GET_TIME = "GET_TIME"
     CLARIFY = "CLARIFY"
+    # System controls
+    SET_VOLUME = "SET_VOLUME"
+    VOLUME_UP = "VOLUME_UP"
+    VOLUME_DOWN = "VOLUME_DOWN"
+    MUTE = "MUTE"
+    UNMUTE = "UNMUTE"
+    GET_VOLUME = "GET_VOLUME"
+    SET_BRIGHTNESS = "SET_BRIGHTNESS"
+    BRIGHTNESS_UP = "BRIGHTNESS_UP"
+    BRIGHTNESS_DOWN = "BRIGHTNESS_DOWN"
+    LOCK_PC = "LOCK_PC"
+    GET_BATTERY = "GET_BATTERY"
+    GET_UPTIME = "GET_UPTIME"
+    # Media controls
+    MEDIA_PLAY = "MEDIA_PLAY"
+    MEDIA_PAUSE = "MEDIA_PAUSE"
+    MEDIA_NEXT = "MEDIA_NEXT"
+    MEDIA_PREVIOUS = "MEDIA_PREVIOUS"
+    # Window management
+    MINIMIZE_ALL = "MINIMIZE_ALL"
+    RESTORE_WINDOWS = "RESTORE_WINDOWS"
+    MAXIMIZE_WINDOW = "MAXIMIZE_WINDOW"
+    MINIMIZE_WINDOW = "MINIMIZE_WINDOW"
+    SWITCH_APP = "SWITCH_APP"
+    # File search & workspaces
+    FILE_SEARCH = "FILE_SEARCH"
+    OPEN_WORKSPACE = "OPEN_WORKSPACE"
 
 
 class RequestStatus(str, Enum):
@@ -32,10 +59,11 @@ class RequestStatus(str, Enum):
 
 
 class ActionStep(BaseModel):
-    """A single atomic action within a MULTI_ACTION request."""
+    """A single atomic action within a local or MULTI_ACTION request."""
 
     intent: IntentType
     target: Optional[str] = None
+    value: Optional[int] = None
 
 
 class CommandDecision(BaseModel):
@@ -43,6 +71,7 @@ class CommandDecision(BaseModel):
 
     intent: IntentType = IntentType.CHAT
     target: Optional[str] = None
+    value: Optional[int] = None
     actions: list[ActionStep] = Field(default_factory=list)
     chat_prompt: Optional[str] = None
     display_response: str = ""

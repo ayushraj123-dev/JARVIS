@@ -91,12 +91,29 @@ class UIConfig(BaseModel):
     max_history_messages: int = Field(default=DEFAULT_MAX_HISTORY_MESSAGES, ge=4, le=100)
 
 
+class WorkspaceProfileConfig(BaseModel):
+    """A user-configurable workspace profile of apps, folders, and websites."""
+
+    apps: list[str] = Field(default_factory=list)
+    folders: list[str] = Field(default_factory=list)
+    websites: list[str] = Field(default_factory=list)
+
+
 class AutomationConfig(BaseModel):
-    """User-configured application, folder, and website aliases."""
+    """User-configured application, folder, website, and workspace aliases."""
 
     custom_apps: dict[str, str] = Field(default_factory=dict)
     custom_folders: dict[str, str] = Field(default_factory=dict)
     custom_websites: dict[str, str] = Field(default_factory=dict)
+    workspaces: dict[str, WorkspaceProfileConfig] = Field(
+        default_factory=lambda: {
+            "coding": WorkspaceProfileConfig(
+                apps=["visual_studio_code", "google_chrome"],
+                folders=["documents"],
+                websites=[],
+            )
+        }
+    )
 
 
 class AppConfig(BaseModel):

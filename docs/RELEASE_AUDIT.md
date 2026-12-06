@@ -12,6 +12,6 @@
 - No `shell=True` or arbitrary command execution.
 
 ## Test Verification
-- `pytest -p no:cacheprovider -v`: **59 passed** (unit + mocked provider + request lifecycle + dual-worker isolation + allowlisted `OPEN_WEBSITE` + `scipy` resampling/clipping + `VoiceCommandNormalizer` + `TranscriptValidator` repetition/hallucination + buffer isolation + `Last Command` telemetry + UI smoke tests).
-- Audio & Repetition Safety: per-session `recording_id` buffer isolation, `MIN_SPEECH_RMS=0.008` quiet-input guard, single-pass Whisper segment aggregation with overlap deduplication, `validate_transcript()` rejection of repeated phrases/n-grams/silence hallucinations, and `MAX_LOCAL_ACTIONS_PER_REQUEST=3` deduplication.
+- `pytest -p no:cacheprovider -v`: **65 passed** (unit + mocked provider + request lifecycle + dual-worker isolation + `OPEN_WEBSITE` + STT overhaul + `TranscriptValidator` + Offline Windows Control Pack + UI smoke tests).
+- Offline Windows Control Pack: Core Audio volume/mute (`comtypes`), WMI brightness (with `UnsupportedHardwareError` fallback), `GetSystemPowerStatus` battery, `GetTickCount64` uptime, `LockWorkStation` (confirmation-gated), virtual media keys, `user32` window management, read-only `file_search` restricted to `FolderRegistry` paths, and `WorkspaceRegistry`.
 - Benchmark & Diagnostic Tools: [VOICE_BENCHMARK.md](VOICE_BENCHMARK.md) and `scripts/test_audio_diagnostic.py`.

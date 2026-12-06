@@ -9,7 +9,30 @@ from typing import Optional
 from jarvis.automation.app_registry import AppRegistry
 from jarvis.automation.folder_registry import FolderRegistry
 from jarvis.automation.website_registry import WebsiteRegistry, is_valid_https_url
+from jarvis.automation.workspace_registry import WorkspaceRegistry
 from jarvis.core.schemas import IntentType
+
+_PARAMETERLESS_INTENTS = {
+    IntentType.GET_TIME,
+    IntentType.VOLUME_UP,
+    IntentType.VOLUME_DOWN,
+    IntentType.MUTE,
+    IntentType.UNMUTE,
+    IntentType.GET_VOLUME,
+    IntentType.BRIGHTNESS_UP,
+    IntentType.BRIGHTNESS_DOWN,
+    IntentType.LOCK_PC,
+    IntentType.GET_BATTERY,
+    IntentType.GET_UPTIME,
+    IntentType.MEDIA_PLAY,
+    IntentType.MEDIA_PAUSE,
+    IntentType.MEDIA_NEXT,
+    IntentType.MEDIA_PREVIOUS,
+    IntentType.MINIMIZE_ALL,
+    IntentType.RESTORE_WINDOWS,
+    IntentType.MAXIMIZE_WINDOW,
+    IntentType.MINIMIZE_WINDOW,
+}
 
 
 @dataclass
@@ -20,24 +43,92 @@ class ValidatedAction:
     canonical_name: str
     resolved_target: Optional[str] = None
     resolved_folder: Optional[Path] = None
+    value: Optional[int] = None
+    requires_confirmation: bool = False
 
 
 class ActionValidator:
-    """Enforces that only allowlisted, existing targets can be executed."""
+    """Enforces that only allowlisted, existing targets and valid ranges can be executed."""
 
     def __init__(
         self,
         app_registry: AppRegistry,
         folder_registry: FolderRegistry,
         website_registry: Optional[WebsiteRegistry] = None,
+        workspace_registry: Optional[WorkspaceRegistry] = None,
     ) -> None:
         self.app_registry = app_registry
         self.folder_registry = folder_registry
         self.website_registry = website_registry or WebsiteRegistry()
+        self.workspace_registry = workspace_registry or WorkspaceRegistry()
 
-    def validate(self, intent: IntentType, target: Optional[str]) -> tuple[Optional[ValidatedAction], str]:
-        if intent == IntentType.GET_TIME:
-            return ValidatedAction(intent=IntentType.GET_TIME, canonical_name="time"), ""
+    def validate(
+        self,
+        intent: IntentType,
+        target: Optional[str] = None,
+        value: Optional[int] = None,
+    ) -> tuple[Optional[ValidatedAction], str]:
+        if intent in _PARAMETERLESS_INTENTS:
+            return (
+                ValidatedAction(
+                    intent=intent,
+                    canonical_name=intent.value.lower(),
+                    requires_confirmation=(intent == IntentType.LOCK_PC),
+                ),
+                "",
+            )
+
+        if intent in (IntentType.SET_VOLUME, IntentType.SET_BRIGHTNESS):
+            if value is None or not 0 <= int(value) <= 100:
+                return None, f"{intent.value} requires a percentage between 0 and 100."
+            return (
+                ValidatedAction(
+                    intent=intent,
+                    canonical_name=f"{intent.value.lower()}({value}%)",
+                    value=int(value),
+                ),
+                "",
+            )
+
+        if intent == IntentType.SWITCH_APP:
+            if not target or not target.strip():
+                return None, "Specify an application or window name to switch to."
+            return (
+                ValidatedAction(
+                    intent=IntentType.SWITCH_APP,
+                    canonical_name=target.strip(),
+                    resolved_target=target.strip(),
+                ),
+                "",
+            )
+
+        if intent == IntentType.FILE_SEARCH:
+            if not target or not target.strip():
+                return None, "Specify a file name, extension, or search phrase."
+            return (
+                ValidatedAction(
+                    intent=IntentType.FILE_SEARCH,
+                    canonical_name=target.strip(),
+                    resolved_target=target.strip(),
+                ),
+                "",
+            )
+
+        if intent == IntentType.OPEN_WORKSPACE:
+            if not target:
+                return None, "No workspace profile name was specified."
+            resolved = self.workspace_registry.resolve(target)
+            if resolved is None:
+                return None, f"Workspace '{target}' is not configured."
+            canon, _cfg = resolved
+            return (
+                ValidatedAction(
+                    intent=IntentType.OPEN_WORKSPACE,
+                    canonical_name=canon,
+                    resolved_target=canon,
+                ),
+                "",
+            )
 
         if intent == IntentType.OPEN_APP:
             if not target:
@@ -78,7 +169,6 @@ class ActionValidator:
         if intent == IntentType.OPEN_WEBSITE:
             if not target:
                 return None, "No website name was specified."
-            # Never permit arbitrary URLs from LLM or untrusted input; must be in allowlist
             entry = self.website_registry.resolve(target)
             if entry is None:
                 return None, f"Website '{target}' is not in the approved website registry."
